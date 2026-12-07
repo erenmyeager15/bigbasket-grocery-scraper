@@ -121,6 +121,19 @@ export function sourceFromCategoryUrl(value: string): SourceDefinition {
 
     const parts = url.pathname.split('/').filter(Boolean);
     const listingType = parts[0]?.toLowerCase();
+    // Live 6 Dec 2026: pasted search (/ps/?q=) and product (/pd/<id>/<name>/)
+    // links failed the run instantly as "unsupported category URL".
+    if (listingType === 'ps') {
+        const query = url.searchParams.get('q')?.trim();
+        if (!query) throw new Error(`BigBasket search URL has no ?q= search term: ${value}`);
+        return { sourceType: 'keyword', source: value, type: 'ps', slug: query };
+    }
+    if (listingType === 'pd') {
+        const productId = parts[1];
+        const name = (parts[2] ?? '').replace(/-/g, ' ').trim();
+        if (!productId || !/^\d+$/.test(productId) || !name) throw new Error(`Unsupported BigBasket product URL: ${value}`);
+        return { sourceType: 'keyword', source: value, type: 'ps', slug: name, productId };
+    }
     const slug = parts.at(-1) ?? '';
     if (!['pc', 'pb', 'cl'].includes(listingType) || !slug) {
         throw new Error(`Unsupported BigBasket category URL: ${value}`);

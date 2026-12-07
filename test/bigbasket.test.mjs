@@ -237,3 +237,12 @@ test('does not report a price change when both observations have no price', () =
     assert.equal(second.record.changeType, 'unchanged');
     assert.equal(second.record.changeDetected, false);
 });
+
+test('pasted search and product links become keyword searches instead of failing', () => {
+    const search = sourceFromCategoryUrl('https://www.bigbasket.com/ps/?q=paneer');
+    assert.equal(search.type, 'ps'); assert.equal(search.slug, 'paneer'); assert.equal(search.productId, undefined);
+    const product = sourceFromCategoryUrl('https://www.bigbasket.com/pd/40090893/amul-taaza-toned-fresh-milk-500-ml-pouch/');
+    assert.equal(product.type, 'ps'); assert.equal(product.slug, 'amul taaza toned fresh milk 500 ml pouch'); assert.equal(product.productId, '40090893');
+    assert.throws(() => sourceFromCategoryUrl('https://www.bigbasket.com/ps/'), /no \?q=/);
+    assert.equal(sourceFromCategoryUrl('https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/').type, 'pc');
+});

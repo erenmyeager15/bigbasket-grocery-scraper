@@ -112,7 +112,9 @@ for (const [sourceIndex, source] of sources.entries()) {
     coverage.reason = 'interrupted';
     const seenSourceProductIds = new Set<string>();
 
-    for (let page = 1; page <= maxPagesPerSource && savedCount < maxResults && !spendingLimitReached; page += 1) {
+    // A product link is found by searching its name; it may sit a few pages in.
+    const pageLimit = source.productId ? Math.max(maxPagesPerSource, 3) : maxPagesPerSource;
+    for (let page = 1; page <= pageLimit && savedCount < maxResults && !spendingLimitReached && !(source.productId && coverage.savedCount > 0); page += 1) {
         let result: Awaited<ReturnType<typeof loadPage>>;
         requestingSource = source.source;
         requestingPage = page;
@@ -176,6 +178,7 @@ for (const [sourceIndex, source] of sources.entries()) {
                 product.sourceServiceAreaId, product.sourceFulfillmentCenterId]);
             if (seenProductIds.has(uniqueKey)) continue;
             if (brands.size > 0 && (!product.brand || !brands.has(product.brand.toLowerCase()))) continue;
+            if (source.productId && product.productId !== source.productId) continue;
             if (inStockOnly && !product.inStock) continue;
 
             let datasetRecord = product;

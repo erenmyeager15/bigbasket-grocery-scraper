@@ -111,6 +111,8 @@ export interface SourceDefinition {
     source: string;
     type: string;
     slug: string;
+    /** Product-page input: keep only this BigBasket product ID from the search. */
+    productId?: string;
 }
 
 export interface SourceCoverage {

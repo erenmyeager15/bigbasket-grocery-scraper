@@ -16,7 +16,7 @@
     },
     "categoryUrls": {
       "title": "Category URLs",
-      "description": "Optional BigBasket category (/pc/ or /cl/) or brand (/pb/) URLs, such as https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/ or https://www.bigbasket.com/pb/amul/",
+      "description": "Optional BigBasket category (/pc/ or /cl/), brand (/pb/), search (/ps/?q=) or product (/pd/) URLs, such as https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/ or https://www.bigbasket.com/pb/amul/",
       "type": "array",
       "editor": "stringList",
       "default": [],
