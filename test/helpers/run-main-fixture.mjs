@@ -1,26 +1,12 @@
 // Runs the actual entry point with in-memory Actor storage/billing and synthetic HTTP.
 // Nothing in this fixture can send a source request or contact Apify.
-import { createRequire, registerHooks } from 'node:module';
+import { createRequire, register } from 'node:module';
 import path from 'node:path';
 import { Actor, Configuration, log } from 'apify';
 const require = createRequire(import.meta.url);
 const { ChargingManager, pushDataAndCharge } = require(path.join(path.dirname(require.resolve('apify/package.json')), 'dist/charging.js'));
 const scenario = process.argv[2];
-registerHooks({
-    resolve(specifier, context, next) {
-        if (specifier === 'got-scraping' && context.parentURL?.endsWith('/dist/bigbasket.js')) {
-            return { url: 'fixture:bigbasket-http', shortCircuit: true };
-        }
-        return next(specifier, context);
-    },
-    load(url, context, next) {
-        if (url === 'fixture:bigbasket-http') return {
-            format: 'module', shortCircuit: true,
-            source: 'export const gotScraping = options => globalThis.__bigbasketFixtureRequest(options);',
-        };
-        return next(url, context);
-    },
-});
+register('./fixture-http-loader.mjs', import.meta.url);
 const { productsFromListingData, sourceFromKeyword } = await import('../../dist/bigbasket.js');
 const { trackProduct, trackingKey } = await import('../../dist/tracking.js');
 const listingRequests = [], artifacts = new Map(), snapshots = new Map();
@@ -34,6 +20,16 @@ const input = { keywords: ['milk'], maxResults: 1000, maxPagesPerSource: 25,
     inStockOnly: true, trackChanges: true, historyLimit: 90, includeHistory: true,
     trackingRegion: 'fixture', proxyConfiguration: { useApifyProxy: false } };
 if (scenario === 'small-catalog') { input.maxResults = 1; input.maxPagesPerSource = 1; input.trackChanges = false; }
+if (scenario === 'item-page-limit') { input.categoryUrls = ['https://www.bigbasket.com/pd/90001/fixture/']; input.keywords = []; input.maxPagesPerSource = 1; }
+const expectedProxyInput = scenario.startsWith('managed-route-') ? { useApifyProxy: true } :
+    scenario === 'custom-route' ? { useApifyProxy: false, proxyUrls: ['http://proxy.fixture.invalid:9999'] } : null;
+if (expectedProxyInput) { input.proxyConfiguration = expectedProxyInput; input.maxResults = 1; }
+const privateSentinel = 'private-fixture-marker';
+if (scenario === 'bad-source-only' || scenario === 'bad-source-and-valid') {
+    input.keywords = scenario === 'bad-source-only' ? [] : ['milk'];
+    input.maxResults = 1;
+    input.categoryUrls = ['https://u:' + privateSentinel + '@www.bigbasket.com/pc/milk/', 'https://www.bigbasket.com/pc/milk/?token=' + privateSentinel];
+}
 if (scenario === 'guard-mismatch') input.expectedPincode = '400001';
 if (scenario === 'overlapping-sources') { input.keywords = ['milk', 'rice']; input.maxResults = 120; input.maxPagesPerSource = 2; }
 if (scenario === 'filtered-pages') { input.brands = ['Fixture brand']; input.maxResults = 40; }
@@ -62,9 +58,11 @@ for (let id = 1; id <= 1000; id += 1) {
     snapshots.set(trackingKey(row, contextKey), { ...snapshot, history });
 }
 globalThis.__bigbasketFixtureRequest = async options => {
+    if (expectedProxyInput && options.proxyUrl !== 'http://proxy.fixture.invalid:9999') throw new Error('Unexpected source route in fixture');
     const url = new URL(options.url);
     if (url.hostname !== 'www.bigbasket.com') throw new Error('Unexpected fixture host');
-    if (url.pathname === '/ps/') {
+    if (options.retry?.limit !== 0 || options.followRedirect !== false || options.useHeaderGenerator !== false) throw new Error('Unsafe HTTP defaults');
+    if (url.pathname === '/ps/' || url.pathname === '/pd/90001/fixture/') {
         landingRequests += 1;
         if (scenario === 'all-sources-failed') return { statusCode: 503, body: '', headers: {} };
         return { statusCode: 200, body: '<html>synthetic fixture</html>', headers: { 'set-cookie': ['fixture=anonymous; Path=/'] } };
@@ -95,7 +93,12 @@ globalThis.__bigbasketFixtureRequest = async options => {
 };
 Actor.init = async () => {};
 Actor.getInput = async () => input;
-Actor.createProxyConfiguration = async () => { initializedProxy = true; return undefined; };
+Actor.createProxyConfiguration = async input => {
+    initializedProxy = true;
+    if (JSON.stringify(input) !== JSON.stringify(expectedProxyInput)) throw new Error('Unexpected proxy mode in fixture');
+    if (scenario === 'managed-route-no-config') return undefined;
+    return { newUrl: async () => scenario === 'managed-route-blank' ? ' ' : scenario === 'managed-route-missing' ? undefined : 'http://proxy.fixture.invalid:9999' };
+};
 Actor.getChargingManager = () => charging;
 Actor.openKeyValueStore = async () => ({ id: 'fixture-history',
     getValue: async key => { snapshotReads += 1; return snapshots.get(key) ?? null; },
@@ -119,13 +122,13 @@ Actor.pushData = async (row, event) => {
 Actor.setValue = async (key, value) => { artifacts.set(key, structuredClone(value)); };
 Actor.setStatusMessage = async () => {};
 Actor.exit = async () => { exited = true; };
-log.info = () => {};
-log.warning = () => {};
+let leakedInLog = false;
+log.info = log.warning = (...args) => { if (JSON.stringify(args).includes(privateSentinel)) leakedInLog = true; };
 // Avoid real pacing sleeps in a network-free fixture.
 const originalTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (callback, _delay, ...args) => originalTimeout(callback, 0, ...args);
 try { await import('../../dist/main.js'); } catch (caught) { error = caught.message; }
-const report = { scenario, savedCount, chargedCount, duplicateSaves, snapshotWrites, snapshotReads,
+const report = { leakedPrivateMarker: leakedInLog || JSON.stringify([...artifacts]).includes(privateSentinel) || String(error).includes(privateSentinel), scenario, savedCount, chargedCount, duplicateSaves, snapshotWrites, snapshotReads,
     listingRequests, landingRequests, headerRequests, initializedProxy, error, exited,
     summary: artifacts.get('MONITORING-SUMMARY'), alertCount: artifacts.get('ALERTS')?.length,
     maxHistory: Math.max(...[...snapshots.values()].map(snapshot => snapshot.history.length)),

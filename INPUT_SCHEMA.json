@@ -16,7 +16,7 @@
     },
     "categoryUrls": {
       "title": "Category URLs",
-      "description": "Optional BigBasket category (/pc/ or /cl/), brand (/pb/), search (/ps/?q=) or product (/pd/) URLs, such as https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/ or https://www.bigbasket.com/pb/amul/",
+      "description": "Optional BigBasket category (/pc/), brand (/pb/), search (/ps/?q=) or product (/pd/) URLs, such as https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/ or https://www.bigbasket.com/pb/amul/",
       "type": "array",
       "editor": "stringList",
       "default": [],
@@ -149,7 +149,7 @@
     },
     "proxyConfiguration": {
       "title": "Proxy configuration",
-      "description": "India residential proxies can improve request reliability. Proxy country does not select a delivery pincode or verify fulfillment; check the source-context fields.",
+      "description": "Omitting this field selects the documented India residential proxy and can incur proxy costs. An unavailable selected route stops the run; it does not fall back to direct. Proxy country does not select a delivery pincode or verify fulfillment; check the source-context fields.",
       "type": "object",
       "editor": "proxy",
       "default": {

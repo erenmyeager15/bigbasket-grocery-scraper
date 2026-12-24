@@ -5,7 +5,7 @@ import { LocationContextError } from './location.js';
 import { monitoringArtifacts } from './monitoring.js';
 import { checkpointThenCommit } from './checkpoint.js';
 import { randomUUID } from 'node:crypto';
-import { normalizeInput } from './input.js';
+import { isHttpProxyRoute, normalizeInput } from './input.js';
 import { parseProductSnapshot, trackProduct, trackingKey } from './tracking.js';
 import type { ActorInput, ProductSnapshot, SourceCoverage, SourceDefinition, TrackedProductRecord } from './types.js';
 
@@ -37,16 +37,14 @@ for (const keyword of keywords) {
         sources.push(sourceFromKeyword(keyword));
     }
 }
-for (const categoryUrl of categoryUrls) {
+for (const [index, categoryUrl] of categoryUrls.entries()) {
     try {
         sources.push(sourceFromCategoryUrl(categoryUrl));
-    } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        skippedSources.push({ source: categoryUrl, reason });
-        log.warning('Skipping invalid BigBasket category URL', {
-            source: categoryUrl,
-            reason,
-        });
+    } catch {
+        const source = `categoryUrls[${index}]`;
+        const reason = 'Invalid or unsupported public BigBasket URL (credentials, fragments and private parameters are not accepted).';
+        skippedSources.push({ source, reason });
+        log.warning('Skipping invalid BigBasket URL', { source, reason });
     }
 }
 
@@ -57,7 +55,7 @@ if (sources.length === 0) {
 
 const canAffordProduct = () => Actor.getChargingManager().calculateMaxEventChargeCountWithinLimit('product-scraped') > 0;
 let spendingLimitReached = !canAffordProduct();
-const proxyConfiguration = spendingLimitReached ? undefined : await Actor.createProxyConfiguration(proxyInput);
+const directOnly = proxyInput.useApifyProxy === false && proxyInput.proxyUrls === undefined;
 const trackingStore = trackChanges && !spendingLimitReached
     ? await Actor.openKeyValueStore(trackingStoreName)
     : null;
@@ -68,15 +66,16 @@ if (trackingStore) {
 
 const seenProductIds = new Set<string>();
 const proxySessionPrefix = `bb_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
-let requestingSource: string | null = null;
-let requestingPage = 0;
 const loadPage = createStorefrontPageLoader({
-    newProxyUrl: async rotation => proxyConfiguration?.newUrl(`${proxySessionPrefix}_${rotation}`),
+    newProxyUrl: async () => {
+        if (directOnly) return undefined;
+        const configuration = await Actor.createProxyConfiguration(proxyInput);
+        const url = await configuration?.newUrl(proxySessionPrefix);
+        if (!isHttpProxyRoute(url)) throw new Error('The selected route was unavailable; no direct fallback.');
+        return url;
+    },
     expectedPincode,
     canRequest: canAffordProduct,
-    onFailure: (attempt, error) => log.warning(`BigBasket request attempt ${attempt}/3 failed`, {
-        source: requestingSource, page: requestingPage, error: String(error),
-    }),
 });
 const trackedRecords: TrackedProductRecord[] = [];
 let savedCount = 0;
@@ -112,12 +111,8 @@ for (const [sourceIndex, source] of sources.entries()) {
     coverage.reason = 'interrupted';
     const seenSourceProductIds = new Set<string>();
 
-    // A product link is found by searching its name; it may sit a few pages in.
-    const pageLimit = source.productId ? Math.max(maxPagesPerSource, 3) : maxPagesPerSource;
-    for (let page = 1; page <= pageLimit && savedCount < maxResults && !spendingLimitReached && !(source.productId && coverage.savedCount > 0); page += 1) {
+    for (let page = 1; page <= maxPagesPerSource && savedCount < maxResults && !spendingLimitReached && !(source.productId && coverage.savedCount > 0); page += 1) {
         let result: Awaited<ReturnType<typeof loadPage>>;
-        requestingSource = source.source;
-        requestingPage = page;
         try {
             result = await loadPage(source, page);
         } catch (error) {
@@ -132,14 +127,9 @@ for (const [sourceIndex, source] of sources.entries()) {
                 throw error;
             }
             coverage.reason = 'request_failed';
-            const reason = error instanceof Error ? error.message : String(error);
-            skippedSources.push({ source: source.source, reason });
-            log.warning('Skipping BigBasket source after repeated request failures', {
-                source: source.source,
-                page,
-                reason,
-            });
-            break;
+            // Fail the run rather than switching sources, spending more, or recording success after a refusal.
+            // Transport error text can contain proxy details; never log it.
+            throw new Error('BigBasket source request failed; collection stopped. See MONITORING-SUMMARY for coverage.');
         }
 
         successfulPageCount += 1;
@@ -258,7 +248,7 @@ for (const [sourceIndex, source] of sources.entries()) {
     }
 }
 } catch (error) {
-    if (currentCoverage && currentCoverage.reason !== 'location_guard_failed') currentCoverage.reason = 'interrupted';
+    if (currentCoverage && currentCoverage.reason !== 'location_guard_failed' && currentCoverage.reason !== 'request_failed') currentCoverage.reason = 'interrupted';
     // Retain alerts for already saved rows. If publishing fails, leave baselines unchanged.
     try {
         await checkpoint(collectionFailureStatus);

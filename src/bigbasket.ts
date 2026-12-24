@@ -6,7 +6,7 @@ import type { SourceLocationContext } from './location.js';
 import type { ProductRecord, SourceDefinition } from './types.js';
 
 const BASE_URL = 'https://www.bigbasket.com';
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+const USER_AGENT = 'BigBasket-Price-Stock-Tracker/1.2';
 
 function numberOrNull(value: unknown): number | null {
     if (typeof value !== 'string' && typeof value !== 'number') return null;
@@ -56,8 +56,11 @@ export type StorefrontHttpClient = (options: StorefrontRequestOptions) => Promis
     headers: Record<string, string | string[] | undefined>;
 }>;
 
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const defaultHttpClient: StorefrontHttpClient = async options => {
-    const response = await gotScraping(options);
+    const pending = gotScraping({ ...options, retry: { limit: 0 }, followRedirect: false, useHeaderGenerator: false });
+    pending.on('downloadProgress', ({ transferred }) => { if (transferred > MAX_RESPONSE_BYTES) pending.cancel(); });
+    const response = await pending;
     return { statusCode: response.statusCode, body: response.body, headers: response.headers };
 };
 
@@ -114,34 +117,39 @@ export function sourceFromKeyword(keyword: string): SourceDefinition {
 }
 
 export function sourceFromCategoryUrl(value: string): SourceDefinition {
-    const url = new URL(value);
-    if (!/(^|\.)bigbasket\.com$/i.test(url.hostname)) {
-        throw new Error(`Category URL must use bigbasket.com: ${value}`);
+    let url: URL;
+    try { url = new URL(value); } catch { throw new Error('Invalid BigBasket URL.'); }
+    if (url.protocol !== 'https:' || !['www.bigbasket.com', 'bigbasket.com'].includes(url.hostname)
+        || url.port || url.username || url.password || url.hash) {
+        throw new Error('Use a public HTTPS bigbasket.com URL without credentials, ports or fragments.');
     }
 
     const parts = url.pathname.split('/').filter(Boolean);
     const listingType = parts[0]?.toLowerCase();
+    if ([...url.searchParams.keys()].some(key => key !== 'nc' && !(listingType === 'ps' && key === 'q'))
+        || url.searchParams.getAll('q').length > 1) throw new Error('Unsupported BigBasket URL parameters.');
+    // Ignore navigation attribution rather than retaining or forwarding its value.
+    url.searchParams.delete('nc');
+    const safeSource = url.toString();
     // Live 6 Dec 2026: pasted search (/ps/?q=) and product (/pd/<id>/<name>/)
     // links failed the run instantly as "unsupported category URL".
     if (listingType === 'ps') {
         const query = url.searchParams.get('q')?.trim();
-        if (!query) throw new Error(`BigBasket search URL has no ?q= search term: ${value}`);
-        return { sourceType: 'keyword', source: value, type: 'ps', slug: query };
+        if (!query) throw new Error(`BigBasket search URL has no ?q= search term.`);
+        return { sourceType: 'keyword', source: safeSource, type: 'ps', slug: query };
     }
     if (listingType === 'pd') {
         const productId = parts[1];
         const name = (parts[2] ?? '').replace(/-/g, ' ').trim();
-        if (!productId || !/^\d+$/.test(productId) || !name) throw new Error(`Unsupported BigBasket product URL: ${value}`);
-        return { sourceType: 'keyword', source: value, type: 'ps', slug: name, productId };
+        if (!productId || !/^\d+$/.test(productId) || !name) throw new Error(`Unsupported BigBasket product URL.`);
+        return { sourceType: 'keyword', source: safeSource, type: 'ps', slug: name, productId };
     }
     const slug = parts.at(-1) ?? '';
-    if (!['pc', 'pb', 'cl'].includes(listingType) || !slug) {
-        throw new Error(`Unsupported BigBasket category URL: ${value}`);
+    if (!['pc', 'pb'].includes(listingType) || !slug) {
+        throw new Error(`Unsupported BigBasket category URL.`);
     }
 
-    // Verified 10 Nov 2026: the listing API answers type=cl with HTTP 400; the
-    // same slug as type=pc returns that category's products.
-    return { sourceType: 'category', source: value, type: listingType === 'cl' ? 'pc' : listingType, slug };
+    return { sourceType: 'category', source: safeSource, type: listingType, slug };
 }
 
 /** BigBasket search returns an empty body for non-Latin text such as "दूध". */
@@ -151,16 +159,27 @@ export function unsupportedKeywordReason(keyword: string): string | null {
         : null;
 }
 
-/** First request of a session. Akamai blocks category pages (HTTP 403, verified
- * 10 Nov 2026), so category sessions start on the search page, which is allowed. */
+/** Check the supplied category or item itself; never switch landing routes after a refusal. */
 export function warmupUrlFor(source: SourceDefinition): string {
-    const query = source.sourceType === 'keyword' ? source.slug : source.slug.replace(/-/g, ' ');
-    return `${BASE_URL}/ps/?q=${encodeURIComponent(query)}`;
+    if (source.sourceType === 'category' || source.productId) {
+        const url = new URL(source.source);
+        if (url.protocol !== 'https:' || !['www.bigbasket.com', 'bigbasket.com'].includes(url.hostname)
+            || url.port || url.username || url.password) throw new Error('Invalid storefront address.');
+        return new URL(url.pathname, BASE_URL).href;
+    }
+    return `${BASE_URL}/ps/?q=${encodeURIComponent(source.slug)}`;
+}
+
+function requireSuccess(status: number, body: string, stage: string): void {
+    if (status < 200 || status >= 300) throw new Error(`BigBasket ${stage} returned HTTP ${status}; collection stopped.`);
+    if (Buffer.byteLength(body, 'utf8') > MAX_RESPONSE_BYTES) throw new Error('BigBasket response exceeded the safety limit; collection stopped.');
+    if (!body.trim()) throw new Error(`BigBasket ${stage} returned an empty response; collection stopped.`);
+    if (/captcha|access denied|verify (?:that )?you are (?:a )?human|verify you are not a robot|just a moment\.\.\./i.test(body)) {
+        throw new Error(`BigBasket ${stage} returned an access challenge; collection stopped.`);
+    }
 }
 
 export function buildListingEndpoint(source: SourceDefinition, page: number): URL {
-    // BigBasket's Akamai configuration currently rejects the non-trailing-slash
-    // route with HTTP 403 while the canonical trailing-slash route works.
     const endpoint = new URL('/listing-svc/v2/products/', BASE_URL);
     endpoint.searchParams.set('type', source.type);
     endpoint.searchParams.set('slug', source.slug);
@@ -252,11 +271,11 @@ export async function fetchProductPage(
         throwHttpErrors: false,
         timeout: { request: 60_000 },
     });
-    if (landing.statusCode >= 400) throw new Error(`BigBasket landing page returned HTTP ${landing.statusCode}`);
+    requireSuccess(landing.statusCode, landing.body, 'landing page');
 
     let cookie = cookieHeader(landing.headers['set-cookie']);
     let locationContext: SourceLocationContext | null = null;
-    try {
+    {
         const header = await request({
             url: new URL('/ui-svc/v2/header/?send_door_info=true&send_address_set_by_user=true', BASE_URL),
             proxyUrl,
@@ -264,13 +283,10 @@ export async function fetchProductPage(
                 'x-entry-context': 'bb-b2c', 'x-entry-context-id': '100', 'x-channel': 'BB-WEB' },
             responseType: 'text', throwHttpErrors: false, timeout: { request: 15_000 },
         });
-        if (header.statusCode < 400) {
-            locationContext = sourceContextFromHeader(JSON.parse(header.body));
-            cookie = mergeCookies(cookie, header.headers['set-cookie']);
-        }
-    } catch {
-        // Normal catalog collection can continue, but no location claim or history comparison is made.
-        locationContext = null;
+        requireSuccess(header.statusCode, header.body, 'location metadata');
+        try { locationContext = sourceContextFromHeader(JSON.parse(header.body)); }
+        catch { throw new Error('BigBasket location metadata was not JSON; collection stopped.'); }
+        cookie = mergeCookies(cookie, header.headers['set-cookie']);
     }
     session = { cookie, proxyUrl, locationContext };
     }
@@ -301,7 +317,7 @@ export async function fetchProductPage(
         timeout: { request: 60_000 },
     });
 
-    if (response.statusCode >= 400) throw new Error(`BigBasket listing API returned HTTP ${response.statusCode}`);
+    requireSuccess(response.statusCode, response.body, 'listing API');
     session.cookie = mergeCookies(session.cookie, response.headers['set-cookie']);
     let data: Record<string, any>;
     try {

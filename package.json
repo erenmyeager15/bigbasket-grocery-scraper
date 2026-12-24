@@ -6,12 +6,13 @@
   "license": "Apache-2.0",
   "main": "dist/main.js",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19 <21 || >=22"
   },
   "scripts": {
     "build": "tsc",
     "start": "node dist/main.js",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node scripts/run-offline-tests.cjs",
+    "postinstall": "node scripts/verify-sdk-parser-compat.cjs"
   },
   "dependencies": {
     "apify": "^3.4.4",
@@ -23,6 +24,14 @@
   "overrides": {
     "basic-ftp": "6.2.5",
     "follow-redirects": "1.16.2",
-    "ip-address": "10.7.5"
+    "ip-address": "10.7.5",
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "minimatch": "11.0.22",
+    "parse5": "8.1.1",
+    "http-cache-semantics": "4.3.0",
+    "semver": "7.8.6",
+    "ws": "8.23.4",
+    "axios": "1.23.0"
   }
 }

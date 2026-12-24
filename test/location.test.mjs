@@ -133,7 +133,7 @@ test('reuses one anonymous session and source header across pages with the same 
 });
 
 test('mismatched or unavailable expected context stops before any listing request', async () => {
-    for (const [header, status] of [[headerPayload, 200], [null, 200], [headerPayload, 403]]) {
+    for (const [header, status] of [[headerPayload, 200], [null, 200]]) {
         const client = clientFor(header, listingPayload, status);
         await assert.rejects(fetchProductPage(sourceFromKeyword('milk'), 1, undefined, { request: client.request, expectedPincode: '400001' }), LocationContextError);
         assert.deepEqual(client.calls.map(call => call.path), ['/ps/', '/ui-svc/v2/header/']);
@@ -148,11 +148,29 @@ test('an expected-pincode match cannot pass when listing product context is unli
     assert.equal(client.calls.at(-1).path, '/listing-svc/v2/products/');
 });
 
-test('catalog collection without a guard reports only available product context when the header fails', async () => {
-    const client = clientFor(headerPayload, listingPayload, 403);
-    const result = await fetchProductPage(sourceFromKeyword('milk'), 1, undefined, { request: client.request });
-    assert.equal(result.products[0].locationContextStatus, 'product_context_only');
-    assert.equal(result.products[0].sourcePincode, null);
-    assert.equal(result.products[0].deliveryLocationVerified, false);
-    assert.equal(result.session.locationContext, null);
-});
+for (const status of [302, 401, 403, 407, 429, 451, 503]) {
+    test('metadata HTTP ' + status + ' stops before listings even without a pincode guard', async () => {
+        const client = clientFor(headerPayload, listingPayload, status);
+        await assert.rejects(fetchProductPage(sourceFromKeyword('milk'), 1, undefined, { request: client.request }), /collection stopped/);
+        assert.deepEqual(client.calls.map(c => c.path), ['/ps/', '/ui-svc/v2/header/']);
+    });
+}
+for (const stage of [1, 2, 3]) {
+    test('a synthetic human check on stage ' + stage + ' stops without another request', async () => {
+        const client = clientFor();
+        let count = 0;
+        const request = async opts => ++count === stage ? { statusCode: 200, body: '<html>Verify you are human</html>', headers: {} } : client.request(opts);
+        await assert.rejects(fetchProductPage(sourceFromKeyword('milk'), 1, undefined, { request }), /access challenge/);
+        assert.equal(count, stage);
+    });
+}
+
+for (const body of [' '.repeat(18000) + '<html>Verify you are human</html>', 'x'.repeat(4 * 1024 * 1024 + 1)]) {
+    test('late challenge or oversized reply stops at the first request, body length ' + body.length, async () => {
+        let calls = 0;
+        await assert.rejects(fetchProductPage(sourceFromKeyword('milk'), 1, undefined, {
+            request: async () => { calls++; return { statusCode: 200, body, headers: {} }; },
+        }), /collection stopped/);
+        assert.equal(calls, 1);
+    });
+}

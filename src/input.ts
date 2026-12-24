@@ -61,10 +61,40 @@ function asBoolean(value: unknown, fieldName: string, defaultValue: boolean): bo
     fail('must be a boolean.', fieldName);
 }
 
+export function isHttpProxyRoute(value: unknown): value is string {
+    if (typeof value !== 'string' || !value || value.trim() !== value || /\s/.test(value)) return false;
+    try {
+        const parsed = new URL(value);
+        return ['http:', 'https:'].includes(parsed.protocol) && !!parsed.hostname
+            && parsed.pathname === '/' && !parsed.search && !parsed.hash;
+    } catch { return false; }
+}
+
 function asProxyConfiguration(value: unknown): ProxyInput {
-    if (value === undefined || value === null || value === '') return { ...DEFAULT_PROXY_CONFIGURATION };
-    if (typeof value !== 'object' || Array.isArray(value)) fail('must be a proxy configuration object.', 'proxyConfiguration');
-    return value as ProxyInput;
+    // Omission is the documented default, not a fallback for invalid explicit input.
+    if (value === undefined) return { ...DEFAULT_PROXY_CONFIGURATION, apifyProxyGroups: ['RESIDENTIAL'] };
+    const invalid = (): never => fail('select a valid direct, managed, or custom HTTP(S) proxy mode; no fallback will be used.', 'proxyConfiguration');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
+    const raw = value as Record<string, unknown>;
+    if (Object.keys(raw).some(k => !['useApifyProxy', 'apifyProxyCountry', 'apifyProxyGroups', 'proxyUrls'].includes(k))) return invalid();
+    if (raw.useApifyProxy !== undefined && typeof raw.useApifyProxy !== 'boolean') return invalid();
+    const editorEmptyList = Array.isArray(raw.proxyUrls) && raw.proxyUrls.length === 0 && typeof raw.useApifyProxy === 'boolean';
+    if (raw.proxyUrls !== undefined && !editorEmptyList) {
+        if (raw.useApifyProxy === true || raw.apifyProxyCountry !== undefined || raw.apifyProxyGroups !== undefined
+            || !Array.isArray(raw.proxyUrls) || !raw.proxyUrls.length || !raw.proxyUrls.every(isHttpProxyRoute)) return invalid();
+        return { useApifyProxy: false, proxyUrls: [...raw.proxyUrls] };
+    }
+    if (raw.useApifyProxy === false) {
+        if (raw.apifyProxyGroups !== undefined || raw.apifyProxyCountry !== undefined) return invalid();
+        return { useApifyProxy: false };
+    }
+    if (raw.useApifyProxy !== true) return invalid();
+    const groups = raw.apifyProxyGroups;
+    const country = raw.apifyProxyCountry;
+    if (groups !== undefined && (!Array.isArray(groups) || !groups.every(g => typeof g === 'string' && /^[A-Za-z0-9_]+$/.test(g)))) return invalid();
+    if (country !== undefined && (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country))) return invalid();
+    return { useApifyProxy: true, ...(Array.isArray(groups) ? { apifyProxyGroups: [...groups] } : {}),
+        ...(typeof country === 'string' ? { apifyProxyCountry: country } : {}) };
 }
 
 function asNumberInRange(value: unknown, fieldName: string, defaultValue: number, max: number): number {

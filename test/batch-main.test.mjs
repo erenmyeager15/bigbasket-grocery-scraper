@@ -14,7 +14,7 @@ function run(scenario) {
     assert(line, child.stdout);
     return JSON.parse(line.slice('FIXTURE_RESULT:'.length));
 }
-for (const scenario of ['large-batch', 'malformed-row', 'recoverable-429']) {
+for (const scenario of ['large-batch', 'malformed-row']) {
     test(`actual collection loop saves 1,000 unique rows with bounded tracking: ${scenario}`, () => {
         const result = run(scenario);
         assert.equal(result.error, null);
@@ -28,7 +28,7 @@ for (const scenario of ['large-batch', 'malformed-row', 'recoverable-429']) {
         assert.equal(result.summary.trackedCount, 1000);
         assert.equal(result.summary.collectionStatus, 'bounded_window');
         assert.equal(result.summary.sourceCoverage[0].invalidProductCount, scenario === 'malformed-row' ? 2 : 0);
-        assert.equal(result.listingRequests.filter(page => page === 12).length, scenario === 'recoverable-429' ? 2 : 1);
+        assert.equal(result.listingRequests.filter(page => page === 12).length, 1);
     });
 }
 test('stops on a repeated source page without extra product charges or requests', () => {
@@ -87,14 +87,14 @@ test('pages excluded by a brand filter do not trigger the duplicate-page guard',
     assert.equal(result.savedCount, 40);
     assert.deepEqual(result.listingRequests, [1, 2, 3]);
 });
-test('a later source failure retains saved rows and reports partial coverage', () => {
+test('a later source failure retains saved rows and aborts with failed coverage', () => {
     const result = run('later-source-failure');
-    assert.equal(result.error, null);
+    assert.match(result.error, /collection stopped/);
     assert.equal(result.savedCount, 80);
     assert.equal(result.chargedCount, 80);
     assert.equal(result.snapshotWrites, 80);
-    assert.deepEqual(result.listingRequests, [1, 2, 3, 3, 3]);
-    assert.equal(result.summary.collectionStatus, 'partial');
+    assert.deepEqual(result.listingRequests, [1, 2, 3]);
+    assert.equal(result.summary.collectionStatus, 'interrupted');
     assert.equal(result.summary.sourceCoverage[0].reason, 'request_failed');
 });
 test('a source location mismatch remains a failure before product collection', () => {
@@ -107,11 +107,11 @@ test('a source location mismatch remains a failure before product collection', (
 });
 test('all source requests failing still fails the Actor rather than presenting a clean empty run', () => {
     const result = run('all-sources-failed');
-    assert.match(result.error, /no saved products/);
+    assert.match(result.error, /collection stopped/);
     assert.equal(result.exited, false);
     assert.equal(result.savedCount, 0);
-    assert.equal(result.landingRequests, 3);
-    assert.equal(result.summary.collectionStatus, 'partial');
+    assert.equal(result.landingRequests, 1);
+    assert.equal(result.summary.collectionStatus, 'interrupted');
 });
 test('a dataset delivery error preserves prior output and stops without unpaid tracking writes', () => {
     const result = run('delivery-failure');
@@ -123,3 +123,47 @@ test('a dataset delivery error preserves prior output and stops without unpaid t
     assert.equal(result.summary.savedCount, 80);
     assert.equal(result.summary.collectionStatus, 'interrupted');
 });
+
+test('retailer rate limit stops before another source or charge', () => {
+    const x = run('recoverable-429');
+    assert.match(x.error, /collection stopped/);
+    assert.equal(x.exited, false);
+    assert.equal(x.savedCount, 440);
+    assert.equal(x.chargedCount, 440);
+    assert.deepEqual(x.listingRequests, Array.from({length: 12}, (_,i) => i+1));
+    assert.equal(x.landingRequests, 1);
+    assert.equal(x.summary.sourceCoverage[0].reason, 'request_failed');
+});
+test('a nonmatching product URL cannot exceed the requested one-page cap', () => {
+    const x = run('item-page-limit');
+    assert.equal(x.error, null);
+    assert.deepEqual(x.listingRequests, [1]);
+    assert.equal(x.savedCount, 0);
+    assert.equal(x.chargedCount, 0);
+    assert.equal(x.summary.sourceCoverage[0].reason, 'page_limit');
+});
+
+for (const scenario of ['managed-route-blank', 'managed-route-no-config', 'managed-route-missing']) {
+    test('no direct fallback or charge when selected proxy is unavailable: ' + scenario, () => {
+        const x = run(scenario);
+        assert.match(x.error, /collection stopped/);
+        assert.equal(x.initializedProxy, true);
+        assert.deepEqual([x.landingRequests, x.headerRequests, x.listingRequests.length, x.chargedCount], [0, 0, 0, 0]);
+    });
+}
+for (const scenario of ['managed-route-ok', 'custom-route']) {
+    test('selected route and its exact mode reach the synthetic transport: ' + scenario, () => {
+        const x = run(scenario);
+        assert.equal(x.error, null);
+        assert.equal(x.initializedProxy, true);
+        assert.equal(x.savedCount, 1);
+    });
+}
+
+for (const scenario of ['bad-source-only', 'bad-source-and-valid']) {
+    test('invalid private URL never appears in logs, summary or thrown error: ' + scenario, () => {
+        const x = run(scenario);
+        assert.equal(x.leakedPrivateMarker, false);
+        assert.equal(x.landingRequests, scenario === 'bad-source-only' ? 0 : 1);
+    });
+}

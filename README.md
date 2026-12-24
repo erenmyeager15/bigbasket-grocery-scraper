@@ -1,5 +1,10 @@
 # BigBasket Grocery Scraper: Prices & Stock
 
+**Release hold: retailer authorization.** BigBasket's [Terms, section 14.2](https://www.bigbasket.com/terms-and-conditions/) exclude automated collection and commercial use of listings/prices from its standard license. Do not run or publish this collector without separate written permission covering these activities. A public page, a proxy, and a paid Apify account are not permission. Offline tests use synthetic records only.
+
+In this local revision the Actor makes no follow-up attempts after a source error, redirect, access challenge, or rate limit. It does not change network identities or try another source. Rows already saved can still be chargeable; check the live pricing and run cap. The per-source page limit applies to product links too. Unsupported category types, including /cl/, are rejected, not mapped to another route. Omitting proxy settings retains the documented Residential India default; explicit direct, managed, and custom settings are not interchangeable. Malformed settings or an unavailable selected proxy stop the run without a direct or paid fallback.
+
+
 Scrape public BigBasket grocery listings with normalized pack quantities, comparable unit prices, source-context provenance, and optional price and stock monitoring. Export product rows from the Apify Dataset in JSON, CSV, Excel, XML, HTML, RSS, or JSONL. Tracking retains a bounded observation history and exposes thresholded alerts for downstream workflows.
 
 It collects public product details such as title, brand, pack size, price, MRP, discount percentage, rating, rating count, stock status, category, image URL, product URL, and scrape timestamp. It does not require a BigBasket login or API key, and it does not collect private customer, account, seller, or contact data.
@@ -139,7 +144,7 @@ For reliable comparison, use the same city or delivery area across sources and k
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `keywords` | array | `["milk"]` | One to five grocery search terms. Leave empty only when using category URLs. |
-| `categoryUrls` | array | `[]` | Optional BigBasket listing URLs under `/pc/`, `/pb/`, or `/cl/`. Invalid category URLs are skipped when other sources are valid. |
+| `categoryUrls` | array | `[]` | Public category (`/pc/`), brand (`/pb/`), search (`/ps/?q=`), or product (`/pd/`) URLs. Invalid category URLs are skipped when other sources are valid. |
 | `brands` | array | `[]` | Optional exact brand filters. Matching is case-insensitive. |
 | `inStockOnly` | boolean | `true` | Save only products that BigBasket marks available for sale. |
 | `maxResults` | integer | `1` | Maximum unique products saved across the run. Range: 1-1000. |
@@ -238,18 +243,13 @@ With tracking enabled, each completed page checkpoints `ALERTS` and then `MONITO
 
 ## Pricing
 
-The repository's bundled configuration currently uses Apify Pay Per Event pricing:
-
-| Event | Price |
-| --- | ---: |
-| `product-scraped` | `$0.002` per saved product row |
-| `apify-actor-start` | `$0.00005` per GB when the Actor starts |
+The authoritative rates are on the [live Actor pricing page](https://apify.com/fascinating_lentil/bigbasket-grocery-scraper/pricing). At the December 24, 2026 check, the published event rates were $2.00 per 1,000 saved products on Free, $1.90 Bronze, $1.80 Silver, and $1.70 Gold, plus a start event of $0.00005 per GB (minimum one). No paid run was made for that check. The checkout's sample event rates do not encode these plan tiers; verify the active tiers before any release and do not overwrite them from this manifest.
 
 Products are charged only when a clean product record is saved to the dataset. The Actor uses atomic dataset charging, so the run stops before saving unpaid records after the user's maximum charge is reached.
 
 Pack normalization, context metadata, history, and alert fields are bundled into the existing saved-product event; there is no separate history or alert event in this configuration. Check the Actor's live pricing page before running, because published pricing may differ from a local checkout.
 
-Platform usage, such as compute and proxy traffic, may also be charged by Apify depending on the run configuration. Residential India proxy is recommended for BigBasket reliability and regional pricing, but it can increase platform usage cost.
+Platform usage, such as compute and proxy traffic, may also be charged by Apify depending on the run configuration. A residential proxy can increase platform usage cost. It is not proof of a delivery area or permission to collect.
 
 ## Cost control
 
@@ -265,14 +265,14 @@ BigBasket prices and availability vary by region and can change frequently. The 
 
 - Anonymous storefront cookie initialization before listing API requests
 - India residential proxy defaults
-- Retries for transient request failures
+- No retries or redirects after a failed storefront request
 - Deduplication by product ID, URL, or title
 - Invalid category URL skipping when at least one valid source remains
 - A failure guard when all source requests fail
 - Field-level fallbacks when optional listing data is unavailable
 - Invalid individual product cards are skipped without discarding the rest of the page; missing listing structure is reported as a request failure
 - Repeated and unexpectedly empty later pages stop with explicit partial-coverage details
-- Saved-product budget checks before proxy setup, requests, recovery attempts and product processing
+- Saved-product budget checks before proxy setup, requests and product processing
 - Persistent snapshots and bounded history scoped to the observed source context and monitoring label
 - Pack/context baseline resets and suppression of unlinked or stale comparisons
 - Thresholded machine-readable alerts and a run summary for scheduled workflows

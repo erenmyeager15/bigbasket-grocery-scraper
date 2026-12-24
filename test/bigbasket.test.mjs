@@ -136,12 +136,10 @@ test('builds and validates BigBasket source definitions', () => {
     );
 });
 
-test('cl category URLs use the pc listing type and category sessions warm up on search', () => {
-    const cl = sourceFromCategoryUrl('https://www.bigbasket.com/cl/fruits-vegetables/?nc=nb');
-    assert.equal(cl.type, 'pc');
-    assert.equal(cl.slug, 'fruits-vegetables');
-    assert.equal(buildListingEndpoint(cl, 1).searchParams.get('type'), 'pc');
-    assert.equal(warmupUrlFor(cl), 'https://www.bigbasket.com/ps/?q=fruits%20vegetables');
+test('unsupported category types are rejected without rewriting to another route', () => {
+    assert.throws(() => sourceFromCategoryUrl('https://www.bigbasket.com/cl/fruits-vegetables/?nc=nb'), /Unsupported BigBasket category/);
+    const category = sourceFromCategoryUrl('https://www.bigbasket.com/pc/fruits-vegetables/?nc=nb');
+    assert.equal(warmupUrlFor(category), 'https://www.bigbasket.com/pc/fruits-vegetables/');
     assert.equal(warmupUrlFor(sourceFromKeyword('amul butter')), 'https://www.bigbasket.com/ps/?q=amul%20butter');
     assert.equal(sourceFromCategoryUrl('https://www.bigbasket.com/pb/amul/').type, 'pb');
 });
@@ -245,4 +243,18 @@ test('pasted search and product links become keyword searches instead of failing
     assert.equal(product.type, 'ps'); assert.equal(product.slug, 'amul taaza toned fresh milk 500 ml pouch'); assert.equal(product.productId, '40090893');
     assert.throws(() => sourceFromCategoryUrl('https://www.bigbasket.com/ps/'), /no \?q=/);
     assert.equal(sourceFromCategoryUrl('https://www.bigbasket.com/pc/fruits-vegetables/fresh-vegetables/').type, 'pc');
+});
+test('an invalid explicit proxy input never enables a paid default or falls back to direct', () => {
+    for (const proxyConfiguration of [null, '', ' ', {}, [], {useApifyProxy:'true'}, {proxyUrls:[]},
+        {proxyUrls:['']}, {proxyUrls:['file:///unsafe']}, {useApifyProxy:true,proxyUrls:['http://fixture.invalid']},
+        {useApifyProxy:false,apifyProxyGroups:['RESIDENTIAL']}, {useApifyProxy:true,apifyProxyCountry:'india'}]) {
+        assert.throws(() => normalizeInput({proxyConfiguration}), /proxyConfiguration/);
+    }
+    for (const config of [{useApifyProxy:false}, {useApifyProxy:true}, {useApifyProxy:true,apifyProxyGroups:[]}]) {
+        assert.deepEqual(normalizeInput({proxyConfiguration: config}).proxyConfiguration, config);
+    }
+});
+
+test('empty custom arrays from the editor preserve the explicit direct or managed mode', () => {
+    for (const mode of [true, false]) assert.deepEqual(normalizeInput({proxyConfiguration:{useApifyProxy:mode,proxyUrls:[]}}).proxyConfiguration, {useApifyProxy:mode});
 });
