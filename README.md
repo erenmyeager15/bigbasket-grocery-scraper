@@ -144,7 +144,7 @@ For reliable comparison, use the same city or delivery area across sources and k
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `keywords` | array | `["milk"]` | One to five grocery search terms. Leave empty only when using category URLs. |
-| `categoryUrls` | array | `[]` | Public category (`/pc/`), brand (`/pb/`), search (`/ps/?q=`), or product (`/pd/`) URLs. Invalid category URLs are skipped when other sources are valid. |
+| `categoryUrls` | array | `[]` | Public category (`/pc/`, `/cl/`), brand (`/pb/`), search (`/ps/?q=`), or product (`/pd/`) URLs. Invalid category URLs are skipped when other sources are valid. |
 | `brands` | array | `[]` | Optional exact brand filters. Matching is case-insensitive. |
 | `inStockOnly` | boolean | `true` | Save only products that BigBasket marks available for sale. |
 | `maxResults` | integer | `1` | Maximum unique products saved across the run. Range: 1-1000. |
@@ -303,3 +303,8 @@ If this Actor is useful in your workflow, consider leaving an honest review. Fee
 ## License
 
 Apache-2.0. See `LICENSE`.
+
+## Reliability notes
+
+- A request that times out or loses its connection is retried once on a new proxy session. Refusals (HTTP 403/429) and access challenges are not retried.
+- If you choose an Apify proxy without the Residential group (for example the automatic pool) and BigBasket refuses it before any page loads, the run switches to Residential India once and says so in the status message. Proxy-off and your own proxy URLs are never replaced.

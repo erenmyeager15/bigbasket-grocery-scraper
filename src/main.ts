@@ -56,6 +56,9 @@ if (sources.length === 0) {
 const canAffordProduct = () => Actor.getChargingManager().calculateMaxEventChargeCountWithinLimit('product-scraped') > 0;
 let spendingLimitReached = !canAffordProduct();
 const directOnly = proxyInput.useApifyProxy === false && proxyInput.proxyUrls === undefined;
+const apifyNonResidential = proxyInput.useApifyProxy === true && proxyInput.proxyUrls === undefined
+    && !(proxyInput.apifyProxyGroups ?? []).some(group => String(group).toUpperCase() === 'RESIDENTIAL');
+let residentialFallbackUsed = false;
 const trackingStore = trackChanges && !spendingLimitReached
     ? await Actor.openKeyValueStore(trackingStoreName)
     : null;
@@ -67,15 +70,32 @@ if (trackingStore) {
 const seenProductIds = new Set<string>();
 const proxySessionPrefix = `bb_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 const loadPage = createStorefrontPageLoader({
-    newProxyUrl: async () => {
+    newProxyUrl: async attempt => {
         if (directOnly) return undefined;
         const configuration = await Actor.createProxyConfiguration(proxyInput);
-        const url = await configuration?.newUrl(proxySessionPrefix);
+        // A retry after a transient network error gets a new session, so a new IP.
+        const url = await configuration?.newUrl(attempt > 1 ? `${proxySessionPrefix}_r${attempt}` : proxySessionPrefix);
         if (!isHttpProxyRoute(url)) throw new Error('The selected route was unavailable; no direct fallback.');
         return url;
     },
     expectedPincode,
     canRequest: canAffordProduct,
+    onRetry: () => log.warning('BigBasket request timed out or the connection dropped; retrying once on a new proxy session.'),
+    // Live 2 Jan 2027: the automatic (datacenter) pool is refused by BigBasket. Only for an
+    // Apify route without Residential, switch once to Residential India; custom proxy URLs
+    // and proxy-off are never replaced.
+    ...(apifyNonResidential ? {
+        residentialFallback: async () => {
+            const configuration = await Actor.createProxyConfiguration({ useApifyProxy: true, apifyProxyGroups: ['RESIDENTIAL'], apifyProxyCountry: 'IN' });
+            const url = await configuration?.newUrl(`${proxySessionPrefix}_res`);
+            if (!isHttpProxyRoute(url)) throw new Error('The Residential India route was unavailable.');
+            return url;
+        },
+        onFallback: () => {
+            residentialFallbackUsed = true;
+            log.warning('BigBasket refused the selected Apify proxy; using Residential India for the rest of this run.');
+        },
+    } : {}),
 });
 const trackedRecords: TrackedProductRecord[] = [];
 let savedCount = 0;

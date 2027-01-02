@@ -145,11 +145,13 @@ export function sourceFromCategoryUrl(value: string): SourceDefinition {
         return { sourceType: 'keyword', source: safeSource, type: 'ps', slug: name, productId };
     }
     const slug = parts.at(-1) ?? '';
-    if (!['pc', 'pb'].includes(listingType) || !slug) {
+    if (!['pc', 'pb', 'cl'].includes(listingType) || !slug) {
         throw new Error(`Unsupported BigBasket category URL.`);
     }
 
-    return { sourceType: 'category', source: safeSource, type: listingType, slug };
+    // Verified 10 Nov 2026: the listing API answers type=cl with HTTP 400; the
+    // same slug as type=pc returns that category's products.
+    return { sourceType: 'category', source: safeSource, type: listingType === 'cl' ? 'pc' : listingType, slug };
 }
 
 /** BigBasket search returns an empty body for non-Latin text such as "दूध". */
@@ -159,15 +161,13 @@ export function unsupportedKeywordReason(keyword: string): string | null {
         : null;
 }
 
-/** Check the supplied category or item itself; never switch landing routes after a refusal. */
+/** First request of a session, on one fixed route (never switched after a refusal).
+ * Akamai answers category (/pc/, /pb/) and product (/pd/) pages with HTTP 403 on
+ * every route (verified 10 Nov 2026 and again 2 Jan 2027), while the search page
+ * is allowed and sets the same session cookies, so every session starts there. */
 export function warmupUrlFor(source: SourceDefinition): string {
-    if (source.sourceType === 'category' || source.productId) {
-        const url = new URL(source.source);
-        if (url.protocol !== 'https:' || !['www.bigbasket.com', 'bigbasket.com'].includes(url.hostname)
-            || url.port || url.username || url.password) throw new Error('Invalid storefront address.');
-        return new URL(url.pathname, BASE_URL).href;
-    }
-    return `${BASE_URL}/ps/?q=${encodeURIComponent(source.slug)}`;
+    const query = source.sourceType === 'keyword' ? source.slug : source.slug.replace(/-/g, ' ');
+    return `${BASE_URL}/ps/?q=${encodeURIComponent(query)}`;
 }
 
 function requireSuccess(status: number, body: string, stage: string): void {

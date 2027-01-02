@@ -136,10 +136,17 @@ test('builds and validates BigBasket source definitions', () => {
     );
 });
 
-test('unsupported category types are rejected without rewriting to another route', () => {
-    assert.throws(() => sourceFromCategoryUrl('https://www.bigbasket.com/cl/fruits-vegetables/?nc=nb'), /Unsupported BigBasket category/);
+test('category links read the same listing as the storefront; unknown types are rejected', () => {
+    // Live 2 Jan 2027: a /cl/ link returns its products as type=pc.
+    assert.equal(sourceFromCategoryUrl('https://www.bigbasket.com/cl/fruits-vegetables/?nc=nb').type, 'pc');
+    assert.throws(() => sourceFromCategoryUrl('https://www.bigbasket.com/xx/fruits-vegetables/'), /Unsupported BigBasket category/);
     const category = sourceFromCategoryUrl('https://www.bigbasket.com/pc/fruits-vegetables/?nc=nb');
-    assert.equal(warmupUrlFor(category), 'https://www.bigbasket.com/pc/fruits-vegetables/');
+    // Category and product pages are refused by Akamai; sessions start on the search page.
+    assert.equal(warmupUrlFor(category), 'https://www.bigbasket.com/ps/?q=fruits%20vegetables');
+    assert.equal(warmupUrlFor(sourceFromCategoryUrl('https://www.bigbasket.com/pd/40090893/amul-taaza-toned-fresh-milk-500-ml-pouch/')),
+        'https://www.bigbasket.com/ps/?q=amul%20taaza%20toned%20fresh%20milk%20500%20ml%20pouch');
+    assert.deepEqual(sourceFromCategoryUrl('https://www.bigbasket.com/cl/fruits-vegetables/'),
+        { sourceType: 'category', source: 'https://www.bigbasket.com/cl/fruits-vegetables/', type: 'pc', slug: 'fruits-vegetables' });
     assert.equal(warmupUrlFor(sourceFromKeyword('amul butter')), 'https://www.bigbasket.com/ps/?q=amul%20butter');
     assert.equal(sourceFromCategoryUrl('https://www.bigbasket.com/pb/amul/').type, 'pb');
 });
