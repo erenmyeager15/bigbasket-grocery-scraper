@@ -13,7 +13,7 @@ Scrape public BigBasket grocery listing data for product titles, brands, pack si
 ## 45-second tutorial outline
 
 1. Open the Actor and keep the default `milk` keyword.
-2. Keep `maxResults` at `1` for the first test.
+2. Keep the default `maxResults` (40, one page) for the first test. (Superseded 2 Jan 2027: this step used to say `1`; see PROFIT-2027-01-02.md.)
 3. Keep `inStockOnly` and Residential India proxy enabled.
 4. Run the Actor and open the `Products` dataset view.
 5. Show title, brand, pack size, price, MRP, stock, image URL, and product URL.

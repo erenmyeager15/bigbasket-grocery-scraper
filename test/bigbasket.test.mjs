@@ -62,14 +62,14 @@ const listingPayload = {
     ],
 };
 
-test('normalizes default input to one low-cost milk run', () => {
+test('normalizes default input to one page of milk results', () => {
     const input = normalizeInput({});
 
     assert.deepEqual(input.keywords, ['milk']);
     assert.deepEqual(input.categoryUrls, []);
     assert.deepEqual(input.brands, []);
     assert.equal(input.inStockOnly, true);
-    assert.equal(input.maxResults, 1);
+    assert.equal(input.maxResults, 40);
     assert.equal(input.maxPagesPerSource, 1);
     assert.equal(input.trackChanges, false);
     assert.equal(input.trackingStoreName, 'bigbasket-price-history');

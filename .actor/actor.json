@@ -9,7 +9,7 @@
   "input": "../INPUT_SCHEMA.json",
   "readme": "../README.md",
   "exampleRunInput": {
-    "body": "{\"keywords\":[\"milk\"],\"categoryUrls\":[],\"brands\":[],\"inStockOnly\":true,\"maxResults\":1,\"maxPagesPerSource\":1,\"proxyConfiguration\":{\"useApifyProxy\":true,\"apifyProxyGroups\":[\"RESIDENTIAL\"],\"apifyProxyCountry\":\"IN\"}}",
+    "body": "{\"keywords\":[\"milk\"],\"categoryUrls\":[],\"brands\":[],\"inStockOnly\":true,\"maxResults\":40,\"maxPagesPerSource\":1,\"proxyConfiguration\":{\"useApifyProxy\":true,\"apifyProxyGroups\":[\"RESIDENTIAL\"],\"apifyProxyCountry\":\"IN\"}}",
     "contentType": "application/json; charset=utf-8"
   },
   "output": "./output_schema.json",

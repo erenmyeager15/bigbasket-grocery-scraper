@@ -19,6 +19,11 @@ export interface NormalizedInput {
     proxyConfiguration: ProxyInput;
 }
 
+/** One search page. Measured 2 Jan 2027: a search page returns 40 products (48 on
+ * category pages), and a run that saves 1 product costs about the same as one that
+ * saves 40, so a default of 1 left trial runs with almost no margin over failures. */
+export const DEFAULT_MAX_RESULTS = 40;
+
 const DEFAULT_PROXY_CONFIGURATION: ProxyInput = {
     useApifyProxy: true,
     apifyProxyGroups: ['RESIDENTIAL'],
@@ -148,7 +153,7 @@ export function normalizeInput(raw: ActorInput = {}): NormalizedInput {
         categoryUrls,
         brands: asStringArray(raw.brands, 'brands', [], 20),
         inStockOnly: asBoolean(raw.inStockOnly, 'inStockOnly', true),
-        maxResults: asIntInRange(raw.maxResults, 'maxResults', 1, 1, 1000),
+        maxResults: asIntInRange(raw.maxResults, 'maxResults', DEFAULT_MAX_RESULTS, 1, 1000),
         maxPagesPerSource: asIntInRange(raw.maxPagesPerSource, 'maxPagesPerSource', 1, 1, 25),
         trackChanges: asBoolean(raw.trackChanges, 'trackChanges', false),
         trackingStoreName: asTrackingStoreName(raw.trackingStoreName),

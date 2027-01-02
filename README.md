@@ -2,14 +2,14 @@
 
 **Release hold: retailer authorization.** BigBasket's [Terms, section 14.2](https://www.bigbasket.com/terms-and-conditions/) exclude automated collection and commercial use of listings/prices from its standard license. Do not run or publish this collector without separate written permission covering these activities. A public page, a proxy, and a paid Apify account are not permission. Offline tests use synthetic records only.
 
-In this local revision the Actor makes no follow-up attempts after a source error, redirect, access challenge, or rate limit. It does not change network identities or try another source. Rows already saved can still be chargeable; check the live pricing and run cap. The per-source page limit applies to product links too. Unsupported category types, including /cl/, are rejected, not mapped to another route. Omitting proxy settings retains the documented Residential India default; explicit direct, managed, and custom settings are not interchangeable. Malformed settings or an unavailable selected proxy stop the run without a direct or paid fallback.
+The Actor retries a request once, on a new proxy session, only after a timeout or a dropped connection. It stops after a refusal (HTTP 403/429), redirect or access challenge and does not try another source. Rows already saved can still be chargeable; check the live pricing and run cap. The per-source page limit applies to product links too. `/cl/` category links are read as the matching `/pc/` category. Omitting proxy settings selects Residential India. An Apify proxy without the Residential group switches once to Residential India if BigBasket refuses it before any page loads; proxy-off and custom proxy URLs are never replaced. Malformed settings or an unavailable selected proxy stop the run without a direct fallback.
 
 
 Scrape public BigBasket grocery listings with normalized pack quantities, comparable unit prices, source-context provenance, and optional price and stock monitoring. Export product rows from the Apify Dataset in JSON, CSV, Excel, XML, HTML, RSS, or JSONL. Tracking retains a bounded observation history and exposes thresholded alerts for downstream workflows.
 
 It collects public product details such as title, brand, pack size, price, MRP, discount percentage, rating, rating count, stock status, category, image URL, product URL, and scrape timestamp. It does not require a BigBasket login or API key, and it does not collect private customer, account, seller, or contact data.
 
-The default run is intentionally small: one in-stock `milk` result with one result page and Apify Residential proxy in India.
+The default run reads one result page and saves up to 40 in-stock `milk` products, using Apify Residential proxy in India. Lower `maxResults` if you need fewer.
 
 ## What you get
 
@@ -67,7 +67,7 @@ For the complete scheduled-run, Google Sheets, and webhook setup, see the [BigBa
 
 ## Quick start
 
-Use this input for a low-cost first run:
+Use this input for a first run (one result page, up to 40 products):
 
 ```json
 {
@@ -75,7 +75,7 @@ Use this input for a low-cost first run:
   "categoryUrls": [],
   "brands": [],
   "inStockOnly": true,
-  "maxResults": 1,
+  "maxResults": 40,
   "maxPagesPerSource": 1,
   "proxyConfiguration": {
     "useApifyProxy": true,
@@ -147,7 +147,7 @@ For reliable comparison, use the same city or delivery area across sources and k
 | `categoryUrls` | array | `[]` | Public category (`/pc/`, `/cl/`), brand (`/pb/`), search (`/ps/?q=`), or product (`/pd/`) URLs. Invalid category URLs are skipped when other sources are valid. |
 | `brands` | array | `[]` | Optional exact brand filters. Matching is case-insensitive. |
 | `inStockOnly` | boolean | `true` | Save only products that BigBasket marks available for sale. |
-| `maxResults` | integer | `1` | Maximum unique products saved across the run. Range: 1-1000. |
+| `maxResults` | integer | `40` | Maximum unique products saved across the run (40 is one search page). Range: 1-1000. |
 | `maxPagesPerSource` | integer | `1` | Maximum pages requested for each keyword or category URL. Range: 1-25. |
 | `trackChanges` | boolean | `false` | Compare each result with the previous product state stored across runs. |
 | `trackingStoreName` | string | `bigbasket-price-history` | Named persistent store used for tracking. Use one name per delivery region/workflow. |
@@ -253,7 +253,7 @@ Platform usage, such as compute and proxy traffic, may also be charged by Apify 
 
 ## Cost control
 
-- Start with one keyword and `maxResults: 1`.
+- Start with one keyword and the default one page (up to 40 products). Lower `maxResults` if you need fewer.
 - Keep `maxPagesPerSource: 1` for the first test.
 - Keep `inStockOnly` enabled for small catalog tests; disable it when monitoring stock transitions.
 - Add more keywords, brands, or category pages only after checking the output.
@@ -265,7 +265,7 @@ BigBasket prices and availability vary by region and can change frequently. The 
 
 - Anonymous storefront cookie initialization before listing API requests
 - India residential proxy defaults
-- No retries or redirects after a failed storefront request
+- One retry on a new proxy session after a timeout or dropped connection; no retry after a refusal, and no redirects
 - Deduplication by product ID, URL, or title
 - Invalid category URL skipping when at least one valid source remains
 - A failure guard when all source requests fail

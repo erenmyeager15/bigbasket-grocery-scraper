@@ -1,6 +1,6 @@
 {
   "title": "BigBasket Grocery Scraper Input",
-  "description": "Search BigBasket or scrape public grocery category pages. Defaults save one in-stock milk result for a low-cost test.",
+  "description": "Search BigBasket or scrape public grocery category pages. Defaults save one page (up to 40) of in-stock milk results.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -44,13 +44,13 @@
     },
     "maxResults": {
       "title": "Maximum products",
-      "description": "Maximum unique products saved across the complete run. Start with 1 to keep usage low.",
+      "description": "Maximum unique products saved across the complete run. The default of 40 is one search page; you pay per saved product, so lower it if you need fewer.",
       "type": "integer",
       "editor": "number",
       "minimum": 1,
       "maximum": 1000,
-      "default": 1,
-      "prefill": 1
+      "default": 40,
+      "prefill": 40
     },
     "maxPagesPerSource": {
       "title": "Pages per source",
